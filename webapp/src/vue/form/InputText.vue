@@ -7,6 +7,7 @@
         type="text"
         :disabled="lock"
         :placeholder="placeholder"
+        :maxlength="maxlength"
         @keydown.enter="emits('validate')"
       />
       <span :class="{ cross: true, disabled: lock }" @click="resetInput">
@@ -22,6 +23,8 @@ const props = defineProps({
   placeholder: { type: String, required: false, default: "" },
   label: { type: String, required: false },
   lock: { type: Boolean, required: false, default: () => false },
+  /** Characters the field accepts, when the value has a known length (a join code has seven). */
+  maxlength: { type: Number, required: false },
 });
 const emits = defineEmits(["validate"]);
 

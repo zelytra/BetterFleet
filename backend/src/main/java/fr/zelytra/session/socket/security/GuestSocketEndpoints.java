@@ -31,7 +31,12 @@ public class GuestSocketEndpoints {
     @Path("/register")
     @Produces(MediaType.TEXT_PLAIN)
     public Response registerGuest(@QueryParam("sessionId") String sessionId) {
-        String code = sessionId == null ? "" : sessionId.trim().toUpperCase();
+        // Through the same normalisation the session map is keyed on, not a local trim/upper-case.
+        // The token is bound to this exact string and the socket compares it against the id it
+        // normalises at the door, so any rule the two apply differently refuses the guest after
+        // register has already said yes: a mistyped O would clear /guest/register and then die on
+        // CONNECTION_REFUSED, which is a worse answer than the 404 it used to get (#933).
+        String code = sessionId == null ? "" : SessionManager.normalizeSessionId(sessionId);
         if (code.isEmpty() || !sessionManager.isSessionExist(code)) {
             Log.info("[GET] /guest/register refused for unknown session '" + code + "'");
             return Response.status(Response.Status.NOT_FOUND).build();

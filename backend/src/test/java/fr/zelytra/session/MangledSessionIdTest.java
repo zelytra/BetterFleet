@@ -39,6 +39,10 @@ import static org.mockito.Mockito.when;
  * <p>
  * Session ids are seven uppercase hex characters, so decoding, trimming and upper-casing can
  * never turn a valid id into a different valid one: normalising is free of false positives.
+ * <p>
+ * The look-alike letters of #933 ride on the same invariant. O, I and L are not hex, so a code
+ * carrying one has already missed; folding them onto 0 and 1 can only rescue the lookup. Five of
+ * the fourteen joins production refused in the eleven days after 2026-11-04 were this typo.
  */
 @QuarkusTest
 @QuarkusTestResource(OidcWiremockTestResource.class)
@@ -115,5 +119,44 @@ class MangledSessionIdTest {
         assertEquals(live.getSessionId(), joined.getSessionId());
         assertEquals(2, sessionManager.getFleetFromId(live.getSessionId()).getPlayers().size(),
                 "rayharley must be IN the session, not locked out of it");
+    }
+
+    @Test
+    void theLetterOIsReadAsTheDigitZero() {
+        // Production, 2026-11-14: monotuto typed 31912EO for 31912E0 and was refused.
+        assertEquals("31912E0", SessionManager.normalizeSessionId("31912EO"));
+        assertEquals("707B425", SessionManager.normalizeSessionId("7O7B425"));
+    }
+
+    @Test
+    void theLetterIIsReadAsTheDigitOne() {
+        // Production, 2026-11-11: vestedgalaxy96 typed ABO9IB4, which carries both confusions.
+        assertEquals("AB091B4", SessionManager.normalizeSessionId("ABO9IB4"));
+        assertEquals("AB091B4", SessionManager.normalizeSessionId("ABO91B4"));
+    }
+
+    @Test
+    void aLowercaseLIsReadAsTheDigitOne() {
+        // Upper-casing runs first, so a typed 'l' arrives here as 'L'. Not hex either.
+        assertEquals("1A2B3C4", SessionManager.normalizeSessionId("lA2B3C4"));
+    }
+
+    @Test
+    void theRescueCannotInventADifferentValidId() {
+        // The whole licence for this mapping: every id it rewrites was already impossible, and an
+        // id made only of hex passes through untouched.
+        String valid = "31912E0";
+        assertEquals(valid, SessionManager.normalizeSessionId(valid));
+        assertEquals(valid, SessionManager.normalizeSessionId(valid.toLowerCase()));
+    }
+
+    @Test
+    void aLookAlikeCodeFindsTheLiveSession() {
+        Fleet live = sessionManager.createSession(member("akiiu"));
+        String typo = live.getSessionId().replace('0', 'O').replace('1', 'I');
+
+        assertSame(live, sessionManager.getFleetFromId(typo),
+                "a code typed with O for 0 must reach the session the player meant");
+        assertTrue(sessionManager.isSessionExist(typo));
     }
 }

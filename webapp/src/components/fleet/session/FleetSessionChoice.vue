@@ -21,6 +21,7 @@
           <InputText
             v-model:input-value="sessionId"
             placeholder="42B69X"
+            :maxlength="SESSION_CODE_LENGTH"
             @validate="joinSession"
           />
         </div>
@@ -41,6 +42,10 @@ import ModalTemplate from "@/vue/templates/ModalTemplate.vue";
 import InputText from "@/vue/form/InputText.vue";
 import { AlertType } from "@/vue/alert/Alert.ts";
 import { alertProvider } from "@/main.ts";
+import {
+  normalizeSessionCode,
+  SESSION_CODE_LENGTH,
+} from "@/objects/fleet/SessionCode.ts";
 
 const { t } = useI18n();
 const isModalOpen = ref<boolean>(false);
@@ -73,8 +78,11 @@ watch(isModalOpen, (previous) => {
   }
 });
 
+// Upper-casing alone (#13) let a hand-typed code through with an O for a 0 or an I for a 1, and
+// the join was refused for a session that was alive (#933). The field now shows the player the
+// code it will actually send: folded onto hex, and no longer than an id.
 watch(sessionId, () => {
-  sessionId.value = sessionId.value.toUpperCase();
+  sessionId.value = normalizeSessionCode(sessionId.value);
 });
 </script>
 

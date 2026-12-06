@@ -168,6 +168,12 @@ public class SessionManager {
      * as the LITERAL {@code %20DE41082}. The exact lookup then answered SESSION_NOT_FOUND six times
      * in a row for a session that was alive the whole time, until another member happened to open
      * a different way in (#888).
+     * <p>
+     * The same argument licenses one more step: O, I and L are not hex either, so an id carrying
+     * one has already missed. Folding them onto the digits they are mistaken for turns a certain
+     * SESSION_NOT_FOUND into the lookup the player meant. Join codes get read aloud on Discord and
+     * copied off screenshots and streams, and 5 of the 14 refused joins in the eleven days after
+     * 2026-11-04 carried an O or an I - one player tried three times and another gave up (#933).
      */
     public static String normalizeSessionId(String sessionId) {
         if (sessionId == null) {
@@ -180,7 +186,10 @@ public class SessionManager {
             // A lone '%' that is not an escape: not an id we know, but not worth throwing over.
             decoded = sessionId;
         }
-        return decoded.trim().toUpperCase();
+        return decoded.trim().toUpperCase()
+                .replace('O', '0')
+                .replace('I', '1')
+                .replace('L', '1');
     }
 
     /**
@@ -270,10 +279,14 @@ public class SessionManager {
      * Refuses a join whose target session does not exist: tells the client with SESSION_NOT_FOUND
      * and closes the socket only once that frame is delivered (issue #733), then logs. Always
      * returns {@code null}, so callers can {@code return rejectMissingSession(...)} directly.
+     * <p>
+     * Logged at WARN, not ERROR: the overwhelming case is a player mistyping a code, and leaving
+     * it at ERROR made typos the only thing in the backend log at that level, which costs the
+     * level its meaning for monitoring (#933).
      */
     private Fleet rejectMissingSession(Player player, String sessionId) {
         sendThenClose(player.getSocket(), MessageType.SESSION_NOT_FOUND, null);
-        Log.error("[" + sessionId + "] Session doesnt exist for player : " + player.getUsername());
+        Log.warn("[" + sessionId + "] Session doesnt exist for player : " + player.getUsername());
         return null;
     }
 

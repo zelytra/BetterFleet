@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.ExecutorService;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.hamcrest.Matchers.emptyString;
 import static org.hamcrest.Matchers.not;
 
@@ -66,5 +67,44 @@ public class GuestSocketEndpointsTest {
                 .then()
                 .statusCode(200)
                 .body(not(emptyString()));
+    }
+
+    @Test
+    void aCodeTypedWithLookAlikeLettersStillMintsAToken() {
+        // Console players read the code off Discord or a stream and type O for 0, I for 1 (#933).
+        Player host = new Player();
+        host.setUsername("Host");
+        String code = sessionManager.createSession(host).getSessionId();
+        String typo = code.replace('0', 'O').replace('1', 'I');
+
+        RestAssured.given()
+                .when()
+                .get("/guest/register?sessionId=" + typo)
+                .then()
+                .statusCode(200)
+                .body(not(emptyString()));
+    }
+
+    @Test
+    void theMintedTokenIsBoundToTheIdTheSocketWillSee() {
+        // The endpoint and the socket have to agree on the string, or the guest clears register
+        // and is then refused by the bound-session check with CONNECTION_REFUSED, which is worse
+        // than the 404 a typo used to get. Binding through normalizeSessionId is what keeps them
+        // in step (#933).
+        Player host = new Player();
+        host.setUsername("Host");
+        String code = sessionManager.createSession(host).getSessionId();
+        String typo = code.replace('0', 'O').replace('1', 'I');
+
+        String token = RestAssured.given()
+                .when()
+                .get("/guest/register?sessionId=" + typo)
+                .then()
+                .statusCode(200)
+                .extract().asString();
+
+        assertEquals(SessionManager.normalizeSessionId(typo),
+                SocketSecurityEntity.websocketUser.get(token).getBoundSessionId(),
+                "the token must carry the id the socket normalises the path to");
     }
 }
