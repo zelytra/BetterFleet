@@ -635,6 +635,19 @@ fn capture_is_receive_only(flows: &[FlowStat]) -> bool {
     !flows.is_empty() && flows.iter().all(|f| f.outbound == 0)
 }
 
+/// Whether a flow inside the host's volume class can be gameplay traffic, and so must stay out of
+/// the session candidates. Gameplay is two-way at roughly 50/50, and a residual from the previous
+/// server shares the host's IP more often than not. Report #1401 had a coordinator streaming
+/// ~26 pkt/s (521 pkts against the host's 1184) from another IP, 501 in / 20 out: nothing like
+/// gameplay, and the only candidate, so the volume cap alone left detection silent for the whole
+/// game. A flow on the host's IP stays gameplay-class whatever its shape, and so does every flow
+/// of a receive-only capture (#837), whose shape proves nothing.
+fn looks_like_gameplay(flow: &FlowStat, host: &FlowStat, capture_is_receive_only: bool) -> bool {
+    flow.remote_ip == host.remote_ip
+        || capture_is_receive_only
+        || flow.outbound.saturating_mul(4) >= flow.inbound
+}
+
 pub fn pick_session_flow_excluding(
     flows: &[FlowStat],
     min_packets: u32,
@@ -658,7 +671,10 @@ pub fn pick_session_flow_excluding(
                 // a server switch), and locking it would hand the fleet the ambiguous per-client
                 // host endpoint. 4x keeps a huge margin: the corpus-worst coordinator (24 pkts/20s)
                 // is ~40x below the corpus-weakest host (941 pkts/20s).
-                && host.map_or(true, |h| flow.packets.saturating_mul(4) <= h.packets)
+                && host.map_or(true, |h| {
+                    flow.packets.saturating_mul(4) <= h.packets
+                        || !looks_like_gameplay(flow, h, capture_is_receive_only)
+                })
         })
         // Among the remaining coordinator candidates, the most established one wins. The remote
         // endpoint terminates the ordering: coordinator packets are fixed-size (bytes = 76 x
@@ -1210,6 +1226,54 @@ mod tests {
         let session = pick_session_flow(&with_coordinator, 3).expect("coordinator expected");
         assert_eq!(session.remote_ip, "145.190.66.42");
         assert_eq!(session.remote_port, 30099);
+    }
+
+    #[test]
+    fn a_chatty_coordinator_on_its_own_socket_is_still_the_session() {
+        // Report #1401 (v2.4.14): the host on the game socket, the coordinator on its own socket
+        // streaming ~26 pkt/s. Within 4x of the host's volume, but on another IP and one-way
+        // heavy (501 in / 20 out), nothing like a gameplay flow: it is the only candidate and
+        // must be locked, live (game socket barred) and in the diagnostic report alike.
+        let flows = [
+            flow(56800, "191.233.142.209", 30220, 1184, 598, 586),
+            flow(3074, "20.157.222.39", 30902, 521, 501, 20),
+        ];
+        for excluded in [Some(56800), None] {
+            let s = pick_session_flow_excluding(&flows, 3, excluded).expect("coordinator expected");
+            assert_eq!((s.remote_ip.as_str(), s.remote_port), ("20.157.222.39", 30902));
+        }
+    }
+
+    #[test]
+    fn a_host_class_flow_stays_barred_whatever_its_shape_when_it_shares_the_host_ip() {
+        // The relaxation for #1401 only trusts a flow whose remote is NOT the host's: a residual
+        // on the host's IP is host-class even if its last window was mostly inbound.
+        let flows = [
+            flow(60445, "51.103.72.36", 30686, 450, 226, 224),
+            flow(55306, "51.103.72.36", 31037, 300, 280, 20),
+        ];
+        assert!(pick_session_flow(&flows, 3).is_none());
+    }
+
+    #[test]
+    fn a_symmetric_host_class_flow_on_another_ip_stays_barred() {
+        // A previous server on a different host IP: a gameplay flow is two-way, so the volume
+        // cap still holds it out.
+        let flows = [
+            flow(60445, "51.103.72.36", 30686, 450, 226, 224),
+            flow(55306, "4.180.10.7", 31037, 300, 150, 150),
+        ];
+        assert!(pick_session_flow(&flows, 3).is_none());
+    }
+
+    #[test]
+    fn a_receive_only_capture_keeps_the_volume_cap() {
+        // With no outbound packet anywhere (#837) the shape proves nothing: keep the 4x cap.
+        let flows = [
+            flow(60445, "51.103.72.36", 30686, 450, 450, 0),
+            flow(55306, "4.180.10.7", 31037, 300, 300, 0),
+        ];
+        assert!(pick_session_flow(&flows, 3).is_none());
     }
 
     #[test]
