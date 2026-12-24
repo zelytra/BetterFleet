@@ -15,7 +15,7 @@
     "prettier:check": "npx prettier . --check"
   },
   "dependencies": {
-    "axios": "^1.20.0",
+    "axios": "^1.22.0",
     "globe.gl": "^2.46.1",
     "topojson-client": "^3.1.0",
     "vue": "^3.5.44",
