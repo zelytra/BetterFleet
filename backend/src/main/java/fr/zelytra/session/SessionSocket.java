@@ -63,9 +63,11 @@ public class SessionSocket {
     @ConfigProperty(name = "app.version")
     List<String> appVersion;
 
-    // How long after a countdown to snapshot the fleet and record the alliance-formation outcome
-    // (issue #673), long enough for detection to settle. Configurable so tests can shorten it.
-    @ConfigProperty(name = "betterfleet.stats.attempt-delay-seconds", defaultValue = "30")
+    // How long landings are collected after a countdown before its alliance-formation outcome is
+    // recorded (issue #673). Detection is slow: in production the FIRST landing of a countdown takes
+    // 29 s at the median and 65 s at p90, and waiting past 90 finds almost nobody new (#943).
+    // Configurable so tests can shorten it.
+    @ConfigProperty(name = "betterfleet.stats.attempt-delay-seconds", defaultValue = "90")
     int attemptDelaySeconds;
 
     @Inject
@@ -308,6 +310,8 @@ public class SessionSocket {
             return;
         }
         fleet.getStats().addTry();
+        // Before the countdown goes out, so no landing can precede the window it belongs to.
+        AttemptWindow attempt = sessionManager.openAttempt(fleet);
 
         sqlExecutor.submit(sessionManager::incrementTry);
 
@@ -316,10 +320,11 @@ public class SessionSocket {
         sessionManager.broadcastDataToSession(fleet.getSessionId(), MessageType.UPDATE, fleet);
 
         // Record the alliance-formation outcome anonymously once detection has settled (issue #673).
-        String recordSessionId = fleet.getSessionId();
-        attemptRecorder.schedule(
-                () -> sessionManager.recordAllianceAttempt(recordSessionId),
-                RISE_ANCHOR_TIMER + attemptDelaySeconds, TimeUnit.SECONDS);
+        if (attempt != null) {
+            attemptRecorder.schedule(
+                    () -> sessionManager.recordAllianceAttempt(attempt),
+                    RISE_ANCHOR_TIMER + attemptDelaySeconds, TimeUnit.SECONDS);
+        }
     }
 
     // Extracted method to handle JOIN_SERVER messages

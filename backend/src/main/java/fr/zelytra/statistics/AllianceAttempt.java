@@ -30,7 +30,7 @@ public class AllianceAttempt extends PanacheEntity {
     @Column(name = "server_region")
     public String serverRegion;
 
-    /** Players observed on a detected server at snapshot time. */
+    /** Players detected on a server since the countdown, still there or not (#943). */
     @Column(name = "players")
     public int players;
 

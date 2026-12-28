@@ -35,7 +35,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -57,6 +57,10 @@ public class SessionManager {
 
     // SotServer cached to avoid API spam and faster server response
     private final ConcurrentMap<String, SotServer> sotServers = new ConcurrentHashMap<>();
+
+    // The countdown each session is being judged on, by session id (#943). One per session: a new
+    // countdown takes the slot, which is what ends the previous attempt.
+    private final ConcurrentMap<String, AttemptWindow> openAttempts = new ConcurrentHashMap<>();
 
     // Emits a signal whenever the set of public sessions changes (create / join / leave /
     // visibility / server), so SSE subscribers (the public sessions browser) refresh. Only
@@ -587,6 +591,11 @@ public class SessionManager {
             fleet.getServers().put(findedSotServer.getHash(), findedSotServer);
         }
 
+        AttemptWindow attempt = openAttempts.get(fleet.getSessionId());
+        if (attempt != null) {
+            attempt.landed(player, fleet.getServers().get(findedSotServer.getHash()));
+        }
+
         // Do not add player if already in
         if (fleet.getServers().get(findedSotServer.getHash()).getConnectedPlayers().contains(player)) {
             return;
@@ -783,13 +792,17 @@ public class SessionManager {
                 .orElse("");
     }
 
-    /** The country of the server carrying the most players, or "", the attempt's server region (#673). */
-    private String serverRegion(Fleet fleet) {
-        return fleet.getServers().values().stream()
-                .max(Comparator.comparingInt(server -> server.getConnectedPlayers().size()))
-                .map(SotServer::getCountryCode)
-                .filter(code -> code != null && !code.isBlank())
-                .orElse("");
+    /**
+     * The country of a server, or "" when unresolved. Falls back on the shared cache: a geolocation
+     * that lands after the crew has left never reaches the fleet's own copy of the server.
+     */
+    private String countryOf(SotServer server) {
+        String own = server.getCountryCode();
+        if (own != null && !own.isBlank()) {
+            return own;
+        }
+        SotServer cached = sotServers.get(server.getHash());
+        return cached == null || cached.getCountryCode() == null ? "" : cached.getCountryCode();
     }
 
     /**
@@ -803,50 +816,91 @@ public class SessionManager {
     }
 
     /**
-     * Builds the anonymized outcome of a countdown from the fleet's state (issue #673). Pure (no
-     * I/O) so the outcome logic is unit-tested directly; carries no identifiers.
+     * Starts judging a countdown (#943), and ends the judging of the previous one if its window was
+     * still open: from here on the crew is playing the new try, whose landings must not be credited
+     * to the old one.
+     * <p>
+     * Lock-free: it only touches concurrent collections, and a statistic must never cost a player
+     * their countdown over a contended lock.
+     *
+     * @return the window to hand to {@link #recordAllianceAttempt} once it has run its course, or
+     * {@code null} when a session master opted out of the anonymous statistics (#673)
      */
-    AllianceAttempt buildAttempt(Fleet fleet, Instant now) {
-        var servers = fleet.getServers().values();
-        int distinct = servers.size();
-        int largest = servers.stream().mapToInt(s -> s.getConnectedPlayers().size()).max().orElse(0);
-        int onServers = servers.stream().mapToInt(s -> s.getConnectedPlayers().size()).sum();
+    @Nullable
+    @Lock(Lock.Type.NONE)
+    public AttemptWindow openAttempt(Fleet fleet) {
+        AttemptWindow attempt = statsWithheld(fleet) ? null : new AttemptWindow(fleet, ownerRegion(fleet));
+        AttemptWindow previous = attempt == null
+                ? openAttempts.remove(fleet.getSessionId())
+                : openAttempts.put(fleet.getSessionId(), attempt);
+        if (previous != null) {
+            previous.settle(buildAttempt(previous, Instant.now()));
+        }
+        return attempt;
+    }
+
+    /**
+     * Builds the anonymized outcome of a countdown (issue #673). Pure (no I/O) so the outcome logic
+     * is unit-tested directly; carries no identifiers.
+     * <p>
+     * Each player counts once: on the last server they reported since the countdown, whether or not
+     * they are still there (#943), or failing that on the server they were already sitting on.
+     */
+    AllianceAttempt buildAttempt(AttemptWindow window, Instant now) {
+        Map<String, SotServer> servers = new HashMap<>();
+        Map<String, Integer> groups = new HashMap<>();
+        for (SotServer server : window.getLandings().values()) {
+            servers.putIfAbsent(server.getHash(), server);
+            groups.merge(server.getHash(), 1, Integer::sum);
+        }
+        for (SotServer server : window.getFleet().getServers().values()) {
+            int alreadyThere = (int) server.getConnectedPlayers().stream()
+                    .filter(player -> !window.hasLanded(player))
+                    .count();
+            if (alreadyThere > 0) {
+                servers.putIfAbsent(server.getHash(), server);
+                groups.merge(server.getHash(), alreadyThere, Integer::sum);
+            }
+        }
+        Map.Entry<String, Integer> biggest = groups.entrySet().stream()
+                .max(Map.Entry.comparingByValue())
+                .orElse(null);
+        int largest = biggest == null ? 0 : biggest.getValue();
 
         AllianceAttempt attempt = new AllianceAttempt();
         attempt.tsUtc = now;
-        attempt.ownerRegion = ownerRegion(fleet);
-        attempt.serverRegion = serverRegion(fleet);
-        attempt.players = onServers;
-        attempt.distinctServers = distinct;
+        attempt.ownerRegion = window.getOwnerRegion();
+        attempt.serverRegion = biggest == null ? "" : countryOf(servers.get(biggest.getKey()));
+        attempt.players = groups.values().stream().mapToInt(Integer::intValue).sum();
+        attempt.distinctServers = groups.size();
         attempt.largestGroup = largest;
         // An alliance is formed when at least two players share one server (#685). A lone player is
         // not a solo alliance; but the whole fleet need not converge onto a single server: a crew
         // of 10 that groups 5+5 on two servers has formed alliances, so the biggest grouping decides.
         attempt.converged = largest >= 2;
-        attempt.tryNumber = fleet.getStats().getTryAmount();
+        attempt.tryNumber = window.getTryNumber();
         return attempt;
     }
 
     /**
-     * Records the outcome of a session's countdown once detection has settled, scheduled by
-     * {@code SessionSocket} a while after the countdown. Skips silently if the session is gone or
-     * nobody resolved onto a server. Anonymous: only the aggregated outcome + coarse regions.
+     * Records the outcome of a countdown once its window has run its course, scheduled by
+     * {@code SessionSocket}. Skips silently if nobody resolved onto a server. Anonymous: only the
+     * aggregated outcome + coarse regions.
      */
     @Transactional
-    public void recordAllianceAttempt(String sessionId) {
-        Fleet fleet = sessions.get(sessionId);
-        if (fleet == null) {
-            return;
-        }
+    public void recordAllianceAttempt(AttemptWindow window) {
+        Fleet fleet = window.getFleet();
+        openAttempts.remove(fleet.getSessionId(), window);
         if (statsWithheld(fleet)) {
-            return; // a session master opted out of the anonymous statistics (#673)
+            return; // a master promoted since the countdown opted out (#673)
         }
-        AllianceAttempt attempt = buildAttempt(fleet, Instant.now());
+        AllianceAttempt settled = window.getSettled();
+        AllianceAttempt attempt = settled != null ? settled : buildAttempt(window, Instant.now());
         if (attempt.players <= 0) {
-            return; // nobody landed on a detected server yet, not a meaningful data point
+            return; // nobody landed on a detected server, not a meaningful data point
         }
         allianceAttemptRepository.persist(attempt);
-        Log.info("[" + sessionId + "] Recorded alliance attempt: converged=" + attempt.converged
+        Log.info("[" + fleet.getSessionId() + "] Recorded alliance attempt: converged=" + attempt.converged
                 + " servers=" + attempt.distinctServers + " players=" + attempt.players);
     }
 
