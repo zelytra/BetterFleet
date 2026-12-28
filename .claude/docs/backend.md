@@ -122,10 +122,15 @@ fallbacks already in the file; don't add new secrets there). OIDC verifies JWTs 
    (`incrementSession`), on `START_COUNTDOWN` (`incrementTry`), and `POST /stats/download`. Served by
    `/stats/all` and `/stats/online-users`. Writes run on a background executor.
 2. **Anonymous alliance analytics** (`AllianceAttempt`, issue #673): on `START_COUNTDOWN`,
-   `recordAllianceAttempt(sessionId)` is scheduled ~30s later (after detection settles). It skips if
-   any master opted out (`Player.shareStats`, opt-out defaulting to true) or nobody landed on a
-   detected server, then persists a record built by the **pure, unit-tested** `buildAttempt(fleet,
-   now)`: convergence (`distinctServers == 1`), player counts, owner region (#672), server region.
+   `openAttempt(fleet)` opens an `AttemptWindow` that collects every `JOIN_SERVER`, and
+   `recordAllianceAttempt(window)` is scheduled ~90s later. Each player counts on the **last server
+   they reported in the window, even if they have left it since**: reading `fleet.getServers()` at a
+   fixed instant is wrong at any delay, because detection is slow and scattered crews back out early
+   (#943). A new countdown settles the previous window, so a retry is never credited to the try
+   before it. Nothing is written if a master opted out (`Player.shareStats`, opt-out defaulting to
+   true; asked at both ends of the window) or nobody landed on a detected server. The row is built by
+   the **pure, unit-tested** `buildAttempt(window, now)`: convergence (`largestGroup >= 2`), player
+   counts, owner region (#672), server region.
    `AllianceStatsEndpoints` aggregates rows in-memory into the dashboard's heatmap / rate / best-hours
    (gated by `MIN_SAMPLE = 30`) and the globe's region counts.
 
@@ -138,4 +143,6 @@ fallbacks already in the file; don't add new secrets there). OIDC verifies JWTs 
 - `session/SessionManagerTest`: `OidcWiremockTestResource` mocks Keycloak for `@Authenticated` paths.
 - `session/AllianceAttemptBuilderTest`: unit-tests the pure `buildAttempt` / opt-out logic (the
   scheduled recorder is delayed to 3600s in `%test` so it never fires mid-run).
+- `session/AllianceAttemptWindowTest`: the recorder end to end, sockets in and row out, under a
+  profile that shortens the window to 1s.
 - Plus encoder/decoder, geo parsing, fleet/server, statistics, reports, github, security tests.

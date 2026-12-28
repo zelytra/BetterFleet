@@ -4,6 +4,7 @@ import fr.zelytra.session.fleet.Fleet;
 import fr.zelytra.session.player.Player;
 import fr.zelytra.session.server.SotServer;
 import fr.zelytra.statistics.AllianceAttempt;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -14,7 +15,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Unit test of the anonymized attempt outcome (issue #673). buildAttempt is pure (it only reads the
- * fleet), so it needs no Quarkus context.
+ * attempt's window), so it needs no Quarkus context. Landings reported over a real socket are
+ * covered by {@link AllianceAttemptWindowTest}.
  */
 class AllianceAttemptBuilderTest {
 
@@ -35,6 +37,12 @@ class AllianceAttemptBuilderTest {
         return s;
     }
 
+    /** The outcome of a countdown during which nobody moved: the fleet as it stands. */
+    private AllianceAttempt outcomeOf(Fleet fleet) {
+        SessionManager manager = new SessionManager();
+        return manager.buildAttempt(manager.openAttempt(fleet), Instant.EPOCH);
+    }
+
     @Test
     void oneServerIsAConvergedAttemptWithTheOwnerRegion() {
         Fleet fleet = new Fleet();
@@ -42,7 +50,7 @@ class AllianceAttemptBuilderTest {
         fleet.getStats().setTryAmount(2);
         fleet.getServers().put("s1", server("1.1.1.1", "xx", 3));
 
-        AllianceAttempt a = new SessionManager().buildAttempt(fleet, Instant.EPOCH);
+        AllianceAttempt a = outcomeOf(fleet);
 
         assertTrue(a.converged);
         assertEquals(1, a.distinctServers);
@@ -62,7 +70,7 @@ class AllianceAttemptBuilderTest {
         fleet.getServers().put("s1", server("1.1.1.1", "gb", 5));
         fleet.getServers().put("s2", server("2.2.2.2", "us", 5));
 
-        AllianceAttempt a = new SessionManager().buildAttempt(fleet, Instant.EPOCH);
+        AllianceAttempt a = outcomeOf(fleet);
 
         assertTrue(a.converged, "5+5 on two servers is a formed alliance, not a failure");
         assertEquals(2, a.distinctServers);
@@ -78,7 +86,7 @@ class AllianceAttemptBuilderTest {
         fleet.getServers().put("s1", server("1.1.1.1", "gb", 1));
         fleet.getServers().put("s2", server("2.2.2.2", "us", 1));
 
-        AllianceAttempt a = new SessionManager().buildAttempt(fleet, Instant.EPOCH);
+        AllianceAttempt a = outcomeOf(fleet);
 
         assertFalse(a.converged, "nobody shares a server");
         assertEquals(1, a.largestGroup);
@@ -92,7 +100,7 @@ class AllianceAttemptBuilderTest {
         fleet.getPlayers().add(player("Host", true, "fr"));
         fleet.getServers().put("s1", server("1.1.1.1", "fr", 1));
 
-        AllianceAttempt a = new SessionManager().buildAttempt(fleet, Instant.EPOCH);
+        AllianceAttempt a = outcomeOf(fleet);
 
         assertFalse(a.converged, "one player on a server is not a formed alliance");
         assertEquals(1, a.distinctServers);
@@ -106,11 +114,23 @@ class AllianceAttemptBuilderTest {
         fleet.getPlayers().add(player("Mate", false, null));
         fleet.getServers().put("s1", server("1.1.1.1", "fr", 2));
 
-        AllianceAttempt a = new SessionManager().buildAttempt(fleet, Instant.EPOCH);
+        AllianceAttempt a = outcomeOf(fleet);
 
         assertTrue(a.converged, "two players on one server is a formed alliance");
         assertEquals(1, a.distinctServers);
         assertEquals(2, a.largestGroup);
+    }
+
+    @Test
+    void theWindowOutlastsRealDetection() throws Exception {
+        // Time from a countdown to its FIRST landing in production, over the five weeks before #943:
+        // median 29 s, p90 65 s. At 33 s the window closed on half-detected crews, and the ones who
+        // did meet were written down as failures.
+        int configured = Integer.parseInt(SessionSocket.class.getDeclaredField("attemptDelaySeconds")
+                .getAnnotation(ConfigProperty.class).defaultValue());
+
+        assertTrue(configured > 65, "an attempt is judged after " + configured
+                + "s, when one countdown in ten has not seen its first landing after 65s");
     }
 
     @Test
