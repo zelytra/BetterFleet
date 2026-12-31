@@ -317,6 +317,8 @@
       "modal": {
         "button": "Dołącz do sesji",
         "comment": "Każda sesja jest prywatna i wymaga kodu identyfikacyjnego. Poproś o identyfikator gospodarza sesji, do której chcesz dołączyć!",
+        "incomplete": "Identyfikator sesji ma {length} znaków.",
+        "serverId": "To wygląda na identyfikator serwera: poproś gospodarza o identyfikator sesji, widoczny u góry lobby.",
         "title": "Wprowadź identyfikator sesji"
       }
     },
@@ -329,6 +331,7 @@
     "countdown": "Wyszukiwanie rozpocznie się za...",
     "id": "Identyfikator sesji",
     "idCopy": "Skopiowano!",
+    "server": "Serwer",
     "inviteConsole": "Zaproś graczy z konsoli",
     "inviteCopied": "Skopiowano link!",
     "informations": {

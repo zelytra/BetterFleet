@@ -15,8 +15,8 @@
       "title": "Bad query"
     },
     "emptySession": {
-      "content": "Please enter a session ID",
-      "title": "Empty session ID"
+      "content": "Please enter a session code",
+      "title": "Empty session code"
     },
     "error": {
       "content": "An error has occurred",
@@ -64,7 +64,7 @@
       }
     },
     "sessionNotFound": {
-      "content": "Verify your session ID",
+      "content": "Verify your session code",
       "title": "Session not found"
     },
     "socket": {
@@ -316,8 +316,10 @@
       "joinSession": "Join a session",
       "modal": {
         "button": "Join the session",
-        "comment": "Each session is private and requires an identification code. Ask the host of the session you wish to join for the ID!",
-        "title": "Enter a session ID"
+        "comment": "Each session is private and requires an identification code. Ask the host of the session you wish to join for the code!",
+        "incomplete": "A session code has {length} characters.",
+        "serverId": "This looks like a server ID: ask the host for the session code, shown at the top of the lobby.",
+        "title": "Enter a session code"
       }
     },
     "contributor": {
@@ -327,8 +329,9 @@
       "translator": "Translator"
     },
     "countdown": "The research begins in...",
-    "id": "Session ID",
+    "id": "Session code",
     "idCopy": "Copied!",
+    "server": "Server",
     "inviteConsole": "Invite console players",
     "inviteCopied": "Link copied!",
     "informations": {

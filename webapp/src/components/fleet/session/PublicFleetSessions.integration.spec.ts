@@ -167,7 +167,7 @@ describe("public sessions browser, against a fake backend", () => {
 
   it("joins the private session once the host's code is typed in", async () => {
     fakeBackend.addSession({
-      sessionId: "PRIV",
+      sessionId: "D15C0DE",
       customName: "Closed Crew",
       isPrivate: true,
     });
@@ -176,27 +176,127 @@ describe("public sessions browser, against a fake backend", () => {
 
     await wrapper.find(".session-row").trigger("click");
     await settle();
-    await wrapper.find(".username-wrapper input").setValue("PRIV");
+    await wrapper.find(".username-wrapper input").setValue("D15C0DE");
     await wrapper.find(".big-button").trigger("click");
     await settle();
 
-    expect(session.sessionId).toBe("PRIV");
+    expect(session.sessionId).toBe("D15C0DE");
     expect(
-      fakeBackend.sessions.get("PRIV")!.players.map((p) => p.username),
+      fakeBackend.sessions.get("D15C0DE")!.players.map((p) => p.username),
     ).toContain("Sailor");
   });
 
   it("joins by code", async () => {
-    fakeBackend.addSession({ sessionId: "42B69X", customName: "By Code" });
+    fakeBackend.addSession({ sessionId: "42B69C0", customName: "By Code" });
     const { wrapper, session } = mountBrowser();
     await settle();
 
     await openCodeModal(wrapper);
-    await wrapper.find(".username-wrapper input").setValue("42B69X");
+    await wrapper.find(".username-wrapper input").setValue("42B69C0");
     await wrapper.find(".big-button").trigger("click");
     await settle();
 
-    expect(session.sessionId).toBe("42B69X");
+    expect(session.sessionId).toBe("42B69C0");
+  });
+
+  // Production, 2026-12-29: zagan's lobby 0A0AF2B sat on SotServer b0125d, and four crewmates typed
+  // the server's title bar into this field instead of the session code (#945).
+  it("keeps a server ID typed as a join code, and says what it is", async () => {
+    const { wrapper } = mountBrowser();
+    await settle();
+
+    await openCodeModal(wrapper);
+    await wrapper.find(".username-wrapper input").setValue("B0125D");
+    await wrapper.find(".big-button").trigger("click");
+    await settle();
+
+    expect(fakeBackend.sockets).toHaveLength(0);
+    const hint = wrapper.find(".code-hint");
+    expect(hint.text()).toContain("7 caractères");
+    expect(hint.text()).toContain("identifiant de serveur");
+    expect(wrapper.find(".modal").exists()).toBe(true);
+  });
+
+  it("asks for the missing characters of a shorter code, without blaming the server", async () => {
+    const { wrapper } = mountBrowser();
+    await settle();
+
+    await openCodeModal(wrapper);
+    await wrapper.find(".username-wrapper input").setValue("0A0A");
+    await wrapper.find(".username-wrapper input").trigger("keydown.enter");
+    await settle();
+
+    expect(fakeBackend.sockets).toHaveLength(0);
+    const hint = wrapper.find(".code-hint");
+    expect(hint.text()).toContain("7 caractères");
+    expect(hint.text()).not.toContain("serveur");
+  });
+
+  it("does not nag while the code is still being typed", async () => {
+    const { wrapper } = mountBrowser();
+    await settle();
+
+    await openCodeModal(wrapper);
+    await wrapper.find(".username-wrapper input").setValue("0A0AF2");
+    await settle();
+
+    expect(wrapper.find(".code-hint").exists()).toBe(false);
+  });
+
+  it("drops the hint once the code is whole, and joins", async () => {
+    fakeBackend.addSession({ sessionId: "0A0AF2B", customName: "Zagan" });
+    const { wrapper, session } = mountBrowser();
+    await settle();
+
+    await openCodeModal(wrapper);
+    const input = wrapper.find(".username-wrapper input");
+    await input.setValue("B0125D");
+    await wrapper.find(".big-button").trigger("click");
+    await settle();
+    await input.setValue("0A0AF2B");
+    await settle();
+    expect(wrapper.find(".code-hint").exists()).toBe(false);
+
+    await wrapper.find(".big-button").trigger("click");
+    await settle();
+    expect(session.sessionId).toBe("0A0AF2B");
+  });
+
+  // #938 gave this to FleetSessionChoice, which nothing renders: this is the field players type in.
+  it("reads look-alike letters as the digits they stand for", async () => {
+    fakeBackend.addSession({ sessionId: "31912E0", customName: "Look-alike" });
+    const { wrapper, session } = mountBrowser();
+    await settle();
+
+    await openCodeModal(wrapper);
+    const input = wrapper.find(".username-wrapper input");
+    await input.setValue("3I9I2EO");
+    await settle();
+    expect((input.element as HTMLInputElement).value).toBe("31912E0");
+
+    await wrapper.find(".big-button").trigger("click");
+    await settle();
+    expect(session.sessionId).toBe("31912E0");
+  });
+
+  it("shows the code it will send, not the characters it dropped", async () => {
+    const { wrapper } = mountBrowser();
+    await settle();
+
+    await openCodeModal(wrapper);
+    const input = wrapper.find(".username-wrapper input");
+    const field = input.element as HTMLInputElement;
+    await input.setValue("0A0AF2B");
+    // Twice: the second time, the value the field emits is one its parent has already refused.
+    for (let i = 0; i < 2; i++) {
+      await input.setValue("0A0AF2BX");
+      await settle();
+      expect(field.value).toBe("0A0AF2B");
+    }
+    // A leading space must not push the last character out (#888).
+    await input.setValue(" 0A0AF2B");
+    await settle();
+    expect(field.value).toBe("0A0AF2B");
   });
 
   it("searches on the name the player actually reads, not the seed", async () => {
@@ -261,7 +361,7 @@ describe("public sessions browser, against a fake backend", () => {
     // The backend refuses exactly one thing: this account is already in this session on a live
     // socket (the "je me fais refused" of a second window).
     fakeBackend.addSession({
-      sessionId: "42B69X",
+      sessionId: "42B69C0",
       customName: "Busy",
       players: [{ username: "Sailor", isMaster: true, isReady: false }],
     });
@@ -269,11 +369,11 @@ describe("public sessions browser, against a fake backend", () => {
     await settle();
     // A first client is already connected as Sailor.
     const firstSession = new Fleet();
-    await firstSession.joinSession("42B69X");
+    await firstSession.joinSession("42B69C0");
     await settle();
 
     await openCodeModal(wrapper);
-    await wrapper.find(".username-wrapper input").setValue("42B69X");
+    await wrapper.find(".username-wrapper input").setValue("42B69C0");
     await wrapper.find(".big-button").trigger("click");
     await settle();
 

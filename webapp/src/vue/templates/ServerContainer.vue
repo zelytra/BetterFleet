@@ -79,7 +79,7 @@ function getBackgroundColor(): string {
     margin: 0;
     padding: 7px 8px;
     // Lay the hash and the bubble out as a centred row: vertical-align on an inline bubble aligns to
-    // the text's x-height, which sits low under the uppercase hash and made the "i" look bottom-
+    // the text's x-height, which sits low beside the title and made the "i" look bottom-
     // aligned. align-items: center lines them up by their box centres instead. Wraps for long names.
     display: flex;
     align-items: center;

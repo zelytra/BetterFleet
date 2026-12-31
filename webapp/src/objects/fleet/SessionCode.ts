@@ -41,3 +41,24 @@ export function normalizeSessionCode(raw: string): string {
   }
   return out;
 }
+
+/** The length of the hash naming a SotServer in the lobby (`SotServer.generateHash`). */
+const SERVER_HASH_LENGTH = 6;
+
+export type SessionCodeIssue = "server" | "incomplete";
+
+/**
+ * Why a normalized code cannot be a session's, or null when it can.
+ *
+ * Anything short of seven characters is certain to be refused, so it is worth stopping here. Six
+ * gets its own answer: that is the length of the server hash the lobby displays, in the same
+ * alphabet, and typing it in place of the code was all six of the joins production refused in the
+ * two days after v2.4.15 (#945). The length is what tells: whoever is typing has not joined yet, so
+ * their client does not know the host's server and has nothing to compare the hash with.
+ */
+export function sessionCodeIssue(code: string): SessionCodeIssue | null {
+  if (code.length >= SESSION_CODE_LENGTH) {
+    return null;
+  }
+  return code.length === SERVER_HASH_LENGTH ? "server" : "incomplete";
+}

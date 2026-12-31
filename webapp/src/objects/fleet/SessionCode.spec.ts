@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   normalizeSessionCode,
+  sessionCodeIssue,
   SESSION_CODE_LENGTH,
 } from "@/objects/fleet/SessionCode.ts";
 
@@ -39,5 +40,23 @@ describe("normalizeSessionCode", () => {
 
   it("gives nothing back for an empty field", () => {
     expect(normalizeSessionCode("")).toBe("");
+  });
+});
+
+describe("sessionCodeIssue", () => {
+  it("accepts a code as long as an id", () => {
+    expect(sessionCodeIssue("0A0AF2B")).toBeNull();
+  });
+
+  it("recognises the length of a server hash", () => {
+    // Production, 2026-12-28 and 29: every refused join since v2.4.15 was one of these (#945).
+    for (const hash of ["B0125D", "52B4FF", "B0125B"]) {
+      expect(sessionCodeIssue(normalizeSessionCode(hash))).toBe("server");
+    }
+  });
+
+  it("calls anything shorter incomplete", () => {
+    expect(sessionCodeIssue("0A0AF")).toBe("incomplete");
+    expect(sessionCodeIssue("0")).toBe("incomplete");
   });
 });
