@@ -317,6 +317,8 @@
       "modal": {
         "button": "Unisciti alla sessione",
         "comment": "Ogni sessione è privata e richiede un codice identificativo. Chiedi l'ID all'host della sessione a cui vuoi unirti!",
+        "incomplete": "Un ID sessione ha {length} caratteri.",
+        "serverId": "Questo sembra un ID server: chiedi all'host l'ID sessione, mostrato in cima alla lobby.",
         "title": "Inserisci un ID sessione"
       }
     },
@@ -329,6 +331,7 @@
     "countdown": "La ricerca inizia tra...",
     "id": "ID sessione",
     "idCopy": "Copiato!",
+    "server": "Server",
     "inviteConsole": "Invita giocatori console",
     "inviteCopied": "Link copiato!",
     "informations": {

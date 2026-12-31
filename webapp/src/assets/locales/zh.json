@@ -317,6 +317,8 @@
       "modal": {
         "button": "加入会话",
         "comment": "每个会话都是私密的，需要一个识别代码。请向你想加入的会话主持人索取该 ID！",
+        "incomplete": "会话 ID 为 {length} 个字符。",
+        "serverId": "这看起来像是服务器 ID：请向主持人索取显示在大厅顶部的会话 ID。",
         "title": "输入会话 ID"
       }
     },
@@ -329,6 +331,7 @@
     "countdown": "搜索即将开始……",
     "id": "会话 ID",
     "idCopy": "已复制！",
+    "server": "服务器",
     "inviteConsole": "邀请主机玩家",
     "inviteCopied": "链接已复制！",
     "informations": {

@@ -317,6 +317,8 @@
       "modal": {
         "button": "Der Sitzung beitreten",
         "comment": "Jede Sitzung ist privat und erfordert einen Zugangscode. Frag den Host der Sitzung, der du beitreten möchtest, nach der ID!",
+        "incomplete": "Eine Sitzungs-ID hat {length} Zeichen.",
+        "serverId": "Das sieht nach einer Server-ID aus: Frag den Host nach der Sitzungs-ID, die oben in der Lobby steht.",
         "title": "Gib eine Sitzungs-ID ein"
       }
     },
@@ -329,6 +331,7 @@
     "countdown": "Die Suche beginnt in...",
     "id": "Sitzungs-ID",
     "idCopy": "Kopiert!",
+    "server": "Server",
     "inviteConsole": "Konsolenspieler einladen",
     "inviteCopied": "Link kopiert!",
     "informations": {

@@ -150,11 +150,15 @@
     <div class="lobby-content">
       <div class="player-table">
         <div v-if="computedSession.servers.size > 0" class="server-list">
+          <!-- Named as a server and left in lowercase: a bare uppercase hash is one character away
+               from a session code, and crews typed it into the join field (#945). -->
           <ServerContainer
             v-for="[hash, server] of getFilteredSotServer()"
             :key="hash"
             :server="
-              hash.toUpperCase() +
+              t('session.server') +
+              ' ' +
+              hash +
               (!server.location ? '' : ' | ' + server.location)
             "
             :color="server.color"

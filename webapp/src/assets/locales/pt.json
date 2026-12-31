@@ -317,6 +317,8 @@
       "modal": {
         "button": "Entrar na sessão",
         "comment": "Cada sessão é privada e requer um código de identificação. Peça o código ao anfitrião da sessão em que você deseja entrar!",
+        "incomplete": "Um código de sessão tem {length} caracteres.",
+        "serverId": "Isto parece um ID de servidor: peça ao anfitrião o código de sessão, exibido no topo do lobby.",
         "title": "Insira um código de sessão"
       }
     },
@@ -329,6 +331,7 @@
     "countdown": "A busca começa em...",
     "id": "Código de sessão",
     "idCopy": "Copiado!",
+    "server": "Servidor",
     "inviteConsole": "Convidar jogadores de console",
     "inviteCopied": "Link copiado!",
     "informations": {

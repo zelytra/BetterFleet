@@ -19,9 +19,19 @@
         <p>{{ t("session.choice.modal.comment") }}</p>
         <InputText
           v-model:input-value="sessionId"
-          placeholder="42B69X"
+          placeholder="42B69C0"
           @validate="joinByCode"
         />
+        <p v-if="codeIssue" class="code-hint" role="alert">
+          {{
+            t("session.choice.modal.incomplete", {
+              length: SESSION_CODE_LENGTH,
+            })
+          }}
+          <template v-if="codeIssue === 'server'">
+            {{ t("session.choice.modal.serverId") }}
+          </template>
+        </p>
       </div>
       <button class="big-button" @click="joinByCode">
         <h2>{{ t("session.choice.modal.button") }}</h2>
@@ -31,7 +41,7 @@
 </template>
 
 <script setup lang="ts">
-import { PropType, ref, watch } from "vue";
+import { computed, PropType, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Fleet } from "@/objects/fleet/Fleet.ts";
 import ModalTemplate from "@/vue/templates/ModalTemplate.vue";
@@ -40,10 +50,22 @@ import PublicSessionBrowser from "@/components/fleet/session/PublicSessionBrowse
 import MenuActionBar from "@/components/fleet/session/MenuActionBar.vue";
 import { AlertType } from "@/vue/alert/Alert.ts";
 import { alertProvider } from "@/main.ts";
+import {
+  normalizeSessionCode,
+  SESSION_CODE_LENGTH,
+  sessionCodeIssue,
+} from "@/objects/fleet/SessionCode.ts";
 
 const { t } = useI18n();
 const isModalOpen = ref<boolean>(false);
 const sessionId = ref<string>("");
+// Set by a refused submit, not by typing: every code is too short until its last character.
+const submittedShort = ref<boolean>(false);
+const codeIssue = computed(() =>
+  submittedShort.value && sessionId.value.length > 0
+    ? sessionCodeIssue(sessionId.value)
+    : null,
+);
 
 const props = defineProps({
   session: { type: Object as PropType<Fleet>, required: true },
@@ -66,6 +88,10 @@ async function joinByCode() {
     });
     return;
   }
+  if (sessionCodeIssue(sessionId.value)) {
+    submittedShort.value = true;
+    return;
+  }
   await props.session.joinSession(sessionId.value);
   isModalOpen.value = false;
 }
@@ -73,12 +99,21 @@ async function joinByCode() {
 watch(isModalOpen, (previous) => {
   if (previous) {
     sessionId.value = "";
+    submittedShort.value = false;
   }
 });
 
-watch(sessionId, () => {
-  sessionId.value = sessionId.value.toUpperCase();
-});
+// The field shows the code it will actually send: folded onto hex, and no longer than an id (#933).
+// Post-flush, because a dropped character leaves the code as it was: corrected before the render,
+// the field would see no change to apply and keep displaying it. For the same reason the length is
+// capped here rather than by a maxlength, which would cut the end off a code pasted with a space.
+watch(
+  sessionId,
+  () => {
+    sessionId.value = normalizeSessionCode(sessionId.value);
+  },
+  { flush: "post" },
+);
 </script>
 
 <style scoped lang="scss">
@@ -137,6 +172,10 @@ watch(sessionId, () => {
       font-size: 14px;
       line-height: 20px;
       text-align: center;
+
+      &.code-hint {
+        color: var(--warning);
+      }
     }
   }
 
